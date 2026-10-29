@@ -165,6 +165,13 @@ class TopToolbar(QWidget):
         dialog.exec_()
 
     def _show_yolo_class_extract(self):
-        """显示YOLO类别提取对话框"""
+        """显示YOLO类别提取对话框，并挂上控制器接通业务层"""
+        # 延迟导入，避免 UI 层在模块加载期就依赖 controllers/serve
+        from src.controllers.yolo_class_extract_controller import (
+            YOLOClassExtractController,
+        )
+
         dialog = YOLOClassExtractDialog(self)
+        # 控制器持有 dialog 引用并绑定按钮；用局部变量持有防止被提前回收
+        controller = YOLOClassExtractController(dialog)
         dialog.exec_()

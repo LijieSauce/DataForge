@@ -100,10 +100,9 @@ class CocoToYOLO(BaseToYOLO):
                     f"{new_class_id} {x_center:.6f} {y_center:.6f} {width:.6f} {height:.6f}\n"
                 )
             
-            # 如果没有保留的标注，跳过这张图像
-            if not yolo_lines:
-                continue
-            
+            # 没有保留标注的图像不跳过：作为训练负样本保留
+            # （图片照常复制，标注写入空 txt，与"标注丢失"明确区分开）
+
             # 复制图像
             src_img = split_path / "images" / img_filename if (split_path / "images").exists() else split_path / img_filename
             if not src_img.exists():

@@ -16,7 +16,7 @@ from pathlib import Path
 # ============================================================
 
 # 源目录（平铺结构：images/ 和 labels/ 下直接放文件）
-SOURCE_DIR = Path(r"E:\meter\输出\dataset7")
+SOURCE_DIR = Path(r"E:\DataForge\输出\按钮_HBB")
 
 # 源 images 子目录名
 SOURCE_IMAGES = "images"

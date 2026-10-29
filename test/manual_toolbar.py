@@ -4,11 +4,11 @@ import sys
 from pathlib import Path
 
 # 添加src目录到Python路径
-src_path = Path(__file__).parent.parent / "src"
+src_path = Path(__file__).parent.parent
 sys.path.insert(0, str(src_path))
 
 from PyQt5.QtWidgets import QApplication, QMainWindow
-from views.L2_toolbar import TopToolbar
+from src.views.L2_toolbar import TopToolbar
 
 
 class TestWindow(QMainWindow):

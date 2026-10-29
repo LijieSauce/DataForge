@@ -94,10 +94,9 @@ class YoloToYOLO(BaseToYOLO):
                         coords = parts[1:5]
                         yolo_lines.append(f"{new_class_id} {' '.join(coords)}\n")
                 
-                # 如果没有保留的标注，跳过
-                if not yolo_lines:
-                    continue
-                
+                # 没有保留标注的图片不跳过：作为训练负样本保留
+                # （图片照常复制，标注写入空 txt，与"标注丢失"明确区分开）
+
                 # 复制图像
                 img_name = label_file.stem
                 for ext in ['.jpg', '.jpeg', '.png', '.bmp']:

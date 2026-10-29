@@ -4,7 +4,7 @@
 YOLOClassExtractor，也不承载任何数据处理逻辑。
 """
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QPlainTextEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -28,9 +28,15 @@ from .styles import apply_dialog_style, apply_panel_shadow
 class YOLOClassExtractDialog(QDialog):
     """YOLO 类别提取的独立 UI 弹窗。
 
-    这个类只负责搭建界面控件，不导入、不调用 YOLOClassExtractor。
-    后续业务层可以从公开控件读取路径和映射表，再自行绑定执行逻辑。
+    职责约定：
+    - 自己采集控件数据，点开始时通过 start_requested 信号主动推给控制器；
+    - 自己负责"怎么显示"，对外暴露 set_running / show_result / show_error
+      / show_warning / update_progress 这几个公开槽供控制器连接；
+    - 不导入、不调用 YOLOClassExtractor，不知道控制器长啥样。
     """
+
+    # 点击开始时推出去：源目录、输出目录、类别映射表(原ID文本->新ID文本)
+    start_requested = pyqtSignal(str, str, dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -122,11 +128,13 @@ class YOLOClassExtractDialog(QDialog):
         # self.result_text.setMinimumHeight(90)
         # panel_layout.addWidget(self.result_text)
 
-        # 开始按钮故意不绑定业务逻辑；关闭按钮只负责退出当前弹窗。
+        # 开始按钮连到对话框自己的内部槽：读自己的控件、打包后主动推出去。
+        # 关闭按钮只负责退出当前弹窗。
         button_row = QHBoxLayout()
         button_row.addStretch()
         self.start_button = QPushButton("开始执行", panel)
         self.start_button.setObjectName("primaryButton")
+        self.start_button.clicked.connect(self._on_start_clicked)
         self.close_button = QPushButton("取消/关闭", panel)
         self.close_button.clicked.connect(self.reject)
         button_row.addWidget(self.start_button)
@@ -181,3 +189,55 @@ class YOLOClassExtractDialog(QDialog):
         percent = max(0, min(100, int(current * 100 / total)))
         self.progress_bar.setValue(percent)
         self.progress_bar.setFormat(f"{current}/{total} ({percent}%)")
+
+    # ==================== 内部槽：采集并主动推送 ====================
+
+    def _on_start_clicked(self) -> None:
+        """读取自己的控件，打包成参数，通过信号主动推给控制器。
+
+        这里只做"采集 + 打包"，不做合法性校验（路径是否存在、ID 是否
+        整数、是否连续等都交给控制器）。映射表整行全空的行会被跳过。
+        """
+        source_dir = self.source_dir_edit.text().strip()
+        output_dir = self.output_dir_edit.text().strip()
+
+        mapping = {}
+        for row in range(self.mapping_table.rowCount()):
+            old_item = self.mapping_table.item(row, 0)
+            new_item = self.mapping_table.item(row, 1)
+            old_text = old_item.text().strip() if old_item else ""
+            new_text = new_item.text().strip() if new_item else ""
+            # 整行全空视为未填，跳过；其余原样交给控制器去校验
+            if not old_text and not new_text:
+                continue
+            mapping[old_text] = new_text
+
+        self.start_requested.emit(source_dir, output_dir, mapping)
+
+    # ==================== 公开槽：供控制器连接，负责"怎么显示" ====================
+
+    def set_running(self, running: bool) -> None:
+        """运行态下禁用开始/关闭按钮，结束后恢复。"""
+        self.start_button.setEnabled(not running)
+        self.close_button.setEnabled(not running)
+
+    def show_result(self, result: object) -> None:
+        """业务正常结束：弹出统计结果。"""
+        if isinstance(result, dict):
+            msg = (
+                f"提取完成！\n\n"
+                f"总图像：{result.get('total_images', 0)}\n"
+                f"总标注框：{result.get('total_boxes', 0)}\n"
+                f"输出目录：{result.get('output_dir', '')}"
+            )
+        else:
+            msg = "提取完成！"
+        QMessageBox.information(self, "完成", msg)
+
+    def show_error(self, detail: str) -> None:
+        """业务执行出错：弹出错误详情。"""
+        QMessageBox.critical(self, "执行出错", f"提取失败：\n{detail}")
+
+    def show_warning(self, text: str) -> None:
+        """参数校验未通过：弹出提示。"""
+        QMessageBox.warning(self, "提示", text)

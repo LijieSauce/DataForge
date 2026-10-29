@@ -5,12 +5,21 @@
 - 按 D/d：删除当前图片和标注
 - 按 S/s：移动到待重标注目录
 - 按 Q/q 或 ESC：退出程序
+
+类别名显示：
+- 启动时读取数据集根目录的 dataset.yaml 的 names 字段
+- 画框时显示类别名（支持中文，用 Pillow 绘制）
+- 找不到 yaml / names 缺失 / 类别ID超界 时报错并终止程序
 """
 
 import os
 import shutil
+import sys
+
 import cv2
 import numpy as np
+import yaml
+from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 
 
@@ -19,6 +28,78 @@ REANNOTATION_IMAGE_DIR = r"输出/表计_res"
 # 最大显示尺寸（可根据屏幕调整）
 MAX_DISPLAY_WIDTH = 1600
 MAX_DISPLAY_HEIGHT = 900
+
+# 数据集类别配置文件名（由 formatConversion 转换器生成，位于数据集根目录）
+DATASET_YAML_NAME = "dataset.yaml"
+
+# 绘制类别名用的中文字体候选（Windows 常见中文字体，按顺序尝试）
+FONT_CANDIDATES = ("C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf")
+FONT_SIZE = 20
+
+
+def load_class_names(dataset_path):
+    """读取数据集根目录的 dataset.yaml，返回类别名列表（下标即类别ID）。
+
+    任何失败都视为致命错误（按约定报错并终止程序）：
+    - yaml 文件不存在
+    - names 字段缺失或不是列表
+    """
+    yaml_path = dataset_path / DATASET_YAML_NAME
+    if not yaml_path.exists():
+        print(f"错误: 找不到类别配置文件 {yaml_path}，无法显示类别名")
+        sys.exit(1)
+
+    with open(yaml_path, 'r', encoding='utf-8') as f:
+        data = yaml.safe_load(f)
+
+    names = data.get('names') if isinstance(data, dict) else None
+    if not isinstance(names, list):
+        print(f"错误: {yaml_path} 中缺少有效的 names 列表字段")
+        sys.exit(1)
+
+    return names
+
+
+def load_display_font():
+    """加载用于绘制类别名的中文字体，按候选顺序尝试。
+
+    全部候选都失败时退回 PIL 默认字体（此时中文可能显示为方块，
+    但正常 Windows 环境必然有微软雅黑/黑体，此分支仅作兜底）。
+    """
+    for font_path in FONT_CANDIDATES:
+        try:
+            return ImageFont.truetype(font_path, FONT_SIZE)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def draw_labels_with_pil(image, labels):
+    """用 Pillow 在图片上绘制支持中文的类别名标签（绿底黑字）。
+
+    cv2.putText 不支持中文，因此统一转 PIL 绘制：
+    cv2(BGR numpy) -> PIL(RGB) -> 绘制 -> 转回 cv2(BGR numpy)
+
+    Args:
+        image: OpenCV BGR 图像
+        labels: [(text, x1, y1), ...] 类别名与该框左上角坐标
+    """
+    pil_image = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(pil_image)
+    font = load_display_font()
+
+    for text, x1, y1 in labels:
+        # 标签绘制在框的左上方（与原 cv2 版的位置逻辑一致）
+        text_y = max(20, y1 - 8)
+        # 用 textbbox 量出文字尺寸，先画绿色底块再画黑色文字
+        left, top, right, bottom = draw.textbbox((x1 + 4, text_y), text, font=font)
+        draw.rectangle(
+            [max(0, left - 4), max(0, top - 2), right + 2, bottom + 2],
+            fill=(0, 255, 0),
+        )
+        draw.text((x1 + 4, text_y), text, font=font, fill=(0, 0, 0))
+
+    return cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
 
 
 def read_image(path):
@@ -97,8 +178,14 @@ def read_label_lines(label_path):
     return []
 
 
-def draw_yolo_labels(image, label_path):
-    """在图片上绘制 YOLO 标注框和类别文字"""
+def draw_yolo_labels(image, label_path, class_names):
+    """在图片上绘制 YOLO 标注框和类别名（支持中文）。
+
+    Args:
+        image: OpenCV BGR 图像
+        label_path: YOLO 标注文件路径
+        class_names: 类别名列表（下标即类别ID，来自 dataset.yaml）
+    """
     display_img = image.copy()
     h, w = display_img.shape[:2]
     lines = read_label_lines(label_path)
@@ -108,16 +195,27 @@ def draw_yolo_labels(image, label_path):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
         return display_img
 
+    # 先用 cv2 画所有矩形框，同时收集类别名，最后统一用 PIL 绘制中文文字
+    labels_to_draw = []
+
     for line in lines:
         parts = line.split()
         if len(parts) != 5:
             continue
 
         try:
-            cls_id = parts[0]
+            cls_id = int(parts[0])
             xc, yc, bw, bh = map(float, parts[1:])
         except ValueError:
-            continue
+            # 类别ID无法解析 -> 按约定报错并终止程序
+            print(f"错误: {label_path.name} 的类别ID无法解析: {parts[0]}")
+            sys.exit(1)
+
+        # 类别ID超出 names 范围 -> 按约定报错并终止程序
+        if cls_id < 0 or cls_id >= len(class_names):
+            print(f"错误: {label_path.name} 的类别ID {cls_id} "
+                  f"超出names范围(0-{len(class_names) - 1})")
+            sys.exit(1)
 
         x1 = int((xc - bw / 2) * w)
         y1 = int((yc - bh / 2) * h)
@@ -135,18 +233,11 @@ def draw_yolo_labels(image, label_path):
         color = (0, 255, 0)
         cv2.rectangle(display_img, (x1, y1), (x2, y2), color, 2)
 
-        label = f"cls:{cls_id}"
-        (text_w, text_h), baseline = cv2.getTextSize(
-            label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
-        )
-        text_y = max(20, y1 - 8)
-        box_y1 = max(0, text_y - text_h - baseline)
-        box_y2 = min(h - 1, text_y + baseline)
-        box_x2 = min(w - 1, x1 + text_w + 8)
+        # 标签显示类别名（替代原来的 cls:序号），交给 PIL 绘制以支持中文
+        labels_to_draw.append((class_names[cls_id], x1, y1))
 
-        cv2.rectangle(display_img, (x1, box_y1), (box_x2, box_y2), color, -1)
-        cv2.putText(display_img, label, (x1 + 4, text_y),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 2)
+    if labels_to_draw:
+        display_img = draw_labels_with_pil(display_img, labels_to_draw)
 
     return display_img
 
@@ -204,11 +295,15 @@ def move_image_for_reannotation(image_info):
 
 def main():
     # 数据集路径
-    dataset_path = Path(r'E:\DataForge\输出\表计_2')
+    dataset_path = Path(r'E:\DataForge\输出\螺丝刀')
 
     if not dataset_path.exists():
         print(f"错误: 数据集路径不存在 - {dataset_path}")
         return
+
+    # 读取类别名配置（找不到 yaml / names 缺失时会直接报错终止）
+    class_names = load_class_names(dataset_path)
+    print(f"已加载类别配置: {len(class_names)} 个类别")
 
     # 获取所有图片
     print("正在扫描图片...")
@@ -252,9 +347,9 @@ def main():
         progress = f"第 {current_index + 1}/{total} 张 - {subset}/{image_info['name']} ({orig_w}x{orig_h})"
         print(f"\r{progress}", end='', flush=True)
 
-        # 在图片上叠加标注
+        # 在图片上叠加标注（框上显示类别名）
         label_path = get_label_path(image_info, dataset_path)
-        display_img = draw_yolo_labels(img, label_path)
+        display_img = draw_yolo_labels(img, label_path, class_names)
         
         # 缩放图片以适应显示
         display_img, scale = resize_for_display(display_img)

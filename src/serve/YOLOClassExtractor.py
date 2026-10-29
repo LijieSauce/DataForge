@@ -85,7 +85,6 @@ class YOLOClassExtractor:
         self.class_mapping = class_mapping
         self.num_classes = len(class_mapping)
         
-        print(f"喵~ 类别提取工具初始化完成！ฅ^•ﻌ•^ฅ")
         print(f"  提取类别映射: {self.class_mapping}")
         print(f"  新数据集类别数: {self.num_classes}")
     
@@ -123,7 +122,7 @@ class YOLOClassExtractor:
         try:
             content = label_path.read_text(encoding="utf-8")
         except Exception as e:
-            print(f"  ⚠️ 读取标注文件失败: {label_path.name}, 错误: {e}")
+            print(f"   读取标注文件失败: {label_path.name}, 错误: {e}")
             return []
         
         for raw_line in content.splitlines():
@@ -188,16 +187,34 @@ class YOLOClassExtractor:
         yaml_path.write_text(yaml_content, encoding="utf-8")
         print(f"  ✓ 生成配置文件: data.yaml")
     
-    def _process_split(self, source_dir: Path, output_dir: Path, 
-                      split: str) -> Tuple[int, int]:
+    def _count_label_files(self, source_dir: Path) -> int:
+        """
+        统计所有分割下的标注文件总数，用作进度条的分母。
+
+        参数:
+            source_dir: 源数据集目录
+
+        返回:
+            train/valid/test 三个分割中 labels/*.txt 文件的总数
+        """
+        total = 0
+        for split in self.SPLITS:
+            src_label_dir = source_dir / split / "labels"
+            if src_label_dir.exists():
+                total += len(list(src_label_dir.glob("*.txt")))
+        return total
+
+    def _process_split(self, source_dir: Path, output_dir: Path,
+                      split: str, on_file_done=None) -> Tuple[int, int]:
         """
         处理单个数据分割（train/valid/test）
-        
+
         参数:
             source_dir: 源数据集目录
             output_dir: 输出数据集目录
             split: 分割名称 (train/valid/test)
-            
+            on_file_done: 可选回调，每遍历完一个标注文件调用一次（用于驱动进度条）
+
         返回:
             (image_count, box_count): 处理的图像数和标注框数
         """
@@ -205,49 +222,57 @@ class YOLOClassExtractor:
         src_image_dir = source_dir / split / "images"
         dst_label_dir = output_dir / split / "labels"
         dst_image_dir = output_dir / split / "images"
-        
+
         # 创建输出目录（即使为空也创建）
         dst_label_dir.mkdir(parents=True, exist_ok=True)
         dst_image_dir.mkdir(parents=True, exist_ok=True)
-        
+
         # 如果源目录不存在，返回0
         if not src_label_dir.exists():
             print(f"  ⚠️ 源标注目录不存在: {src_label_dir}")
             return 0, 0
-        
+
         image_count = 0
         box_count = 0
-        
+
         # 遍历所有标注文件
         label_files = sorted(src_label_dir.glob("*.txt"))
-        
+
         for label_path in label_files:
             # 提取目标类别的标注行
             target_lines = self._extract_target_lines(label_path)
-            
-            # 如果没有目标类别，跳过
+
+            # 如果没有目标类别，跳过（仍按遍历计数，保证进度走满）
             if not target_lines:
+                if on_file_done is not None:
+                    on_file_done()
                 continue
-            
+
             # 查找对应的图像文件
             image_path = self._find_image_path(src_image_dir, label_path.stem)
             if image_path is None:
-                print(f"  ⚠️ 找不到图像文件: {label_path.stem}")
+                print(f"   找不到图像文件: {label_path.stem}")
+                if on_file_done is not None:
+                    on_file_done()
                 continue
-            
+
             # 复制图像文件
             shutil.copy2(image_path, dst_image_dir / image_path.name)
-            
+
             # 写入新的标注文件
             new_label_path = dst_label_dir / label_path.name
             new_label_path.write_text(
                 "\n".join(target_lines) + "\n",
                 encoding="utf-8"
             )
-            
+
             image_count += 1
             box_count += len(target_lines)
-        
+
+            # 每处理完一个标注文件就上报一次进度
+            if on_file_done is not None:
+                on_file_done()
+
         return image_count, box_count
     
     def _write_summary(self, output_dir: Path, summary_lines: List[str]) -> None:
@@ -267,8 +292,9 @@ class YOLOClassExtractor:
     
     # ==================== 公共接口方法 ====================
     
-    def extract_dataset(self, source_dir: Union[str, Path], 
-                       output_dir: Union[str, Path]) -> dict:
+    def extract_dataset(self, source_dir: Union[str, Path],
+                       output_dir: Union[str, Path],
+                       progress_callback=None) -> dict:
         """
         从源数据集中提取指定类别，生成新的数据集
         
@@ -294,6 +320,8 @@ class YOLOClassExtractor:
                       ├── images/
                       └── labels/
             output_dir: 输出目录（会先清空）
+            progress_callback: 可选回调 (current, total)，
+                每处理完一个标注文件回调一次，用于驱动外部进度条。
             
         返回:
             result: 结果字典，包含:
@@ -339,11 +367,27 @@ class YOLOClassExtractor:
         total_images = 0
         total_boxes = 0
         splits_info = {}
-        
+
+        # 进度总分母：所有分割的标注文件总数；分子随遍历递增。
+        total_files = self._count_label_files(source_path)
+        processed_files = 0
+
+        def _on_file_done():
+            nonlocal processed_files
+            processed_files += 1
+            if progress_callback is not None:
+                progress_callback(processed_files, total_files)
+
+        # 没有任何标注文件时也先回调一次，让进度条直接归位到完成态。
+        if progress_callback is not None and total_files == 0:
+            progress_callback(0, 0)
+
         # 处理每个分割
         for split in self.SPLITS:
             print(f"\n  处理 {split} 分割...")
-            image_count, box_count = self._process_split(source_path, output_path, split)
+            image_count, box_count = self._process_split(
+                source_path, output_path, split, on_file_done=_on_file_done
+            )
             
             total_images += image_count
             total_boxes += box_count
@@ -376,7 +420,6 @@ class YOLOClassExtractor:
             'total_boxes': total_boxes
         }
         
-        print(f"\n喵呜~ 提取完成！✧(≖ ◡ ≖✿)")
         print(f"  总图像: {total_images}")
         print(f"  总标注框: {total_boxes}")
         print(f"  输出目录: {output_path}")
@@ -396,33 +439,33 @@ if __name__ == '__main__':
     try:
         extractor = YOLOClassExtractor(class_mapping={0: 0})
         result = extractor.extract_dataset(
-            source_dir=r"E:\meter\数据集\dirtvisionpro.v1i.yolov11",
-            output_dir=r"E:\meter\输出\dirtvisionpro_class0"
+            source_dir=r"E:\DataForge\输出\按钮",
+            output_dir=r"E:\DataForge\输出\按钮2"
         )
         print(f"\n单类别提取结果: {result}")
     except Exception as e:
         print(f"单类别提取出错: {e}")
     
-    # 示例2：提取多个类别并重新映射
-    # 从原数据集提取class 3, 5, 7，重新编号为0, 1, 2
-    try:
-        extractor = YOLOClassExtractor(class_mapping={3: 0, 5: 1, 7: 2})
-        result = extractor.extract_dataset(
-            source_dir=r"E:\meter\数据集\source_dataset",
-            output_dir=r"E:\meter\输出\extracted_dataset"
-        )
-        print(f"\n多类别提取结果: {result}")
-    except Exception as e:
-        print(f"多类别提取出错: {e}")
+    # # 示例2：提取多个类别并重新映射
+    # # 从原数据集提取class 3, 5, 7，重新编号为0, 1, 2
+    # try:
+    #     extractor = YOLOClassExtractor(class_mapping={3: 0, 5: 1, 7: 2})
+    #     result = extractor.extract_dataset(
+    #         source_dir=r"E:\meter\数据集\source_dataset",
+    #         output_dir=r"E:\meter\输出\extracted_dataset"
+    #     )
+    #     print(f"\n多类别提取结果: {result}")
+    # except Exception as e:
+    #     print(f"多类别提取出错: {e}")
     
-    # 示例3：提取不连续的类别
-    # 从原数据集提取class 10, 15, 20，重新编号为0, 1, 2
-    try:
-        extractor = YOLOClassExtractor(class_mapping={10: 0, 15: 1, 20: 2})
-        result = extractor.extract_dataset(
-            source_dir=r"E:\meter\数据集\source_dataset",
-            output_dir=r"E:\meter\输出\extracted_dataset2"
-        )
-        print(f"\n不连续类别提取结果: {result}")
-    except Exception as e:
-        print(f"不连续类别提取出错: {e}")
+    # # 示例3：提取不连续的类别
+    # # 从原数据集提取class 10, 15, 20，重新编号为0, 1, 2
+    # try:
+    #     extractor = YOLOClassExtractor(class_mapping={10: 0, 15: 1, 20: 2})
+    #     result = extractor.extract_dataset(
+    #         source_dir=r"E:\meter\数据集\source_dataset",
+    #         output_dir=r"E:\meter\输出\extracted_dataset2"
+    #     )
+    #     print(f"\n不连续类别提取结果: {result}")
+    # except Exception as e:
+    #     print(f"不连续类别提取出错: {e}")
