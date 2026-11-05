@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Dict, Tuple
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from serve.formatConversion.BaseToYOLO import BaseToYOLO
+from src.serve.formatConversion.BaseToYOLO import BaseToYOLO
 
 class VocToYOLO(BaseToYOLO):
     """Pascal VOC格式转YOLO格式"""

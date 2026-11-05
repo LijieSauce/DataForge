@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import List, Dict, Tuple
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from .BaseToYOLO import BaseToYOLO
+from src.serve.formatConversion.BaseToYOLO import BaseToYOLO
 
 class YoloToYOLO(BaseToYOLO):
     """YOLO格式转YOLO格式（标准化和标签过滤）"""

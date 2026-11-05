@@ -439,8 +439,8 @@ if __name__ == '__main__':
     try:
         extractor = YOLOClassExtractor(class_mapping={0: 0})
         result = extractor.extract_dataset(
-            source_dir=r"E:\DataForge\输出\按钮",
-            output_dir=r"E:\DataForge\输出\按钮2"
+            source_dir=r"E:\item\DataForge\输出\手机",
+            output_dir=r"E:\item\DataForge\输出\手机2"
         )
         print(f"\n单类别提取结果: {result}")
     except Exception as e:

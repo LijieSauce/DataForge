@@ -20,7 +20,7 @@ from typing import List
 
 import yaml
 
-from .BaseToYOLO import BaseToYOLO
+from src.serve.formatConversion.BaseToYOLO import BaseToYOLO
 
 
 # 支持的图片扩展名（与清洗器 data_cleaner 的口味保持一致）
@@ -241,8 +241,8 @@ class RoboflowToYOLO(BaseToYOLO):
 if __name__ == "__main__":
     # 测试用例：Roboflow YOLOv11 导出格式转换
     converter = RoboflowToYOLO(
-        input_path=r"E:\item\DataForge\数据集\围网1",
-        output_path=r"E:\item\DataForge\输出\围网",
-        keep_labels=['screwdriver'],
+        input_path=r"E:\item\DataForge\数据集\析钙\YTAI.v3i.yolov11",
+        output_path=r"E:\item\DataForge\输出\析钙",
+        keep_labels=['Efflorescence'],
     )
     converter.convert()
