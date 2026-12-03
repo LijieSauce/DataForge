@@ -1,6 +1,10 @@
 """
 CopyNCE 两段式 - 107 张考卷最小实现测试（测试先行）
 
+历史定位：考卷的 7 张样例图已随数据集清理被删（数据集经人工审核清掉
+大量重复后规模大幅缩减），样例缺失时本测试自动跳过（unittest skip），
+保留作为 CopyNCE 两段式链路的验证记录。
+
 任务背景：
 mobilenet 全局嵌入存在系统性偏差（同类不同实例的围网图挤在一起）：
 6508 张全量跑出 551 组卷入 6133 张，且随机 100 张考卷内部被 0.85 阈值
@@ -26,7 +30,7 @@ mobilenet 全局嵌入存在系统性偏差（同类不同实例的围网图挤�
      （对照上一代 mobilenet 的 26 对）、真对与候选对的分数分布
 
 依赖说明：
-- CopyNCE 官方仓库已纳入版本控制（lib/CopyNCE），权重统一存放 data/model
+- CopyNCE 官方仓库位于 lib/CopyNCE，权重位于 data/model
 - 代码适配进现有 .venv（Python 3.11 + torch 2.7.1+cu118，官方为
   3.8 + torch 2.1；运行时兼容问题以实测为准，暴露即汇报）
 - 本测试不联网（权重已下载）；真实数据集零改动；输出目录每次重建
@@ -72,7 +76,7 @@ WORK_DIR = PROJECT_ROOT / "test" / "out" / "copynce_smoke" / "work_images"
 # 配对报告输出目录（拼图长图 + 清单 json，供需求方目检）
 OUT_DIR = PROJECT_ROOT / "test" / "out" / "copynce_smoke"
 
-# 官方权重路径（gdown 从 Google Drive 下载后统一存放于 data/model）
+# 官方权重路径（data/model）
 DESCRIPTOR_WEIGHTS = PROJECT_ROOT / "data" / "model" / "descriptor_vits_224.pth.tar"
 MATCHER_WEIGHTS = PROJECT_ROOT / "data" / "model" / "matcher_vits_224.pth.tar"
 
@@ -306,7 +310,26 @@ class CopyNCEExamTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """完整链路一次性跑通：复制考卷 -> Descriptor 嵌入 -> top-K 粗筛 -> Matcher 判别 -> 统计。"""
+        """完整链路一次性跑通：复制考卷 -> Descriptor 嵌入 -> top-K 粗筛 -> Matcher 判别 -> 统计。
+
+        样例图已随数据集清理被删时，本测试优雅跳过（保留链路验证记录，
+        不作为失败报告）。
+        """
+        # 0) 历史定位检测：考卷样例缺失则跳过（不重建输出目录、不白跑链路）
+        missing_samples = [
+            fname
+            for group in SAMPLE_GROUPS
+            for fname in group["files"]
+            if not (SRC_DIR / fname).exists()
+        ]
+        if missing_samples:
+            total = sum(len(g["files"]) for g in SAMPLE_GROUPS)
+            raise unittest.SkipTest(
+                f"考卷样例图缺失 {len(missing_samples)}/{total} 张"
+                f"（如 {missing_samples[0]}），已随数据集清理被删；"
+                f"本测试保留为 CopyNCE 两段式链路的验证记录"
+            )
+
         # 1) 重建工作目录并复制 107 张考卷图（7 张样例 + 种子 42 的 100 张随机图）
         if WORK_DIR.exists():
             shutil.rmtree(WORK_DIR)

@@ -5,13 +5,12 @@
 任务背景：
 训练集中存在大量"同一原图的不同变体"（镜像 / 灰度 / 缩放克隆），部分克隆
 变体还漏了标注框（同图同位置，前一张标了框、后一张没标），属毒数据。
-经系统性偏差在真实数据上暴露后（imagededup CNN 的全局嵌入把同类
-围网图挤成一团，链式串出巨型组），开放调研后采用第三代现成方案
-CopyNCE（ICCV 2025，官方权重免训练）构建两段式链路，并经
-test/test_copynce_smoke.py 的 107 张考卷验证：
+选型依据：单段全局嵌入存在系统性偏差（同类围网图挤成一团、链式串出
+巨型组），故采用第三代现成方案 CopyNCE（ICCV 2025，官方权重免训练）
+构建两段式链路；107 张考卷实测（test/test_copynce_smoke.py）：
 - 3 组样例 5 个真对全部检出（Matcher 概率 >= 0.9902）
 - 随机 100 张里非副本概率 <= 0.0005，分数分离判然两途
-- mobilenet 单段链路误配 26 对；两段式验证后的残余对大多为同源真克隆
+- 单段全局链路误配 26 对；两段式残余对大多为同源真克隆
 本工具把两段式落地为统一模块：扫描 -> 找重 -> 分组 -> 人工审核 -> 删除。
 
 流程：
@@ -54,17 +53,17 @@ from torchvision import transforms
 # 配置常量（参照 data_cleaner.py 的硬编码风格，改数据集就改这里）
 # ---------------------------------------------------------------------------
 
-# 项目根目录（src/serve/deduplicator.py 的上两级）
+# 项目根目录
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # 默认数据集路径（YOLO 结构：images/{train,val} + labels/{train,val}）
 DATASET_PATH = Path(r"E:\item\DataForge\输出\围网破损V2")
 
-# CopyNCE 官方仓库（third_party 已改名 lib；core.* 以仓库根目录为导入根）
+# CopyNCE 官方仓库根目录（core.* 以此为导入根）
 COPYNCE_ROOT = PROJECT_ROOT / "lib" / "CopyNCE"
-# 官方权重（模型文件统一由 data/model 管理，已纳入版本控制）
+# 官方权重文件
 DESCRIPTOR_WEIGHTS = PROJECT_ROOT / "data" / "model" / "descriptor_vits_224.pth.tar"
 MATCHER_WEIGHTS = PROJECT_ROOT / "data" / "model" / "matcher_vits_224.pth.tar"
-# 阶段一 top-K：每图召回最近 K 个邻居（test_copynce_smoke 考卷验证的召回策略）
+# 阶段一 top-K：每图召回最近 K 个邻居（召回策略依据见 test/test_copynce_smoke.py 考卷数据）
 TOP_K = 10
 # 阶段二 Matcher 副本判定分界（sigmoid 概率；考卷实测真对 >= 0.9902、
 # 非副本 <= 0.0005，0.5 为二分类自然分界；如需更保守可上调）
@@ -315,11 +314,13 @@ def _load_official_weights(model, weights_path):
     """加载官方 checkpoint 到模型（兼容 torch 2.6+ 的 weights_only 默认值变化）。
 
     官方 checkpoint 顶层为 {'model': 权重字典, 'epoch': int}，传 key="model"
-    取出权重本体，与官方 Checkpointer.load 的调用姿势一致
-    （与 test/test_copynce_smoke.py 同源，考卷验证过的加载方式）。
+    取出权重本体，与官方 Checkpointer.load 的调用姿势一致。
     """
     if not Path(weights_path).exists():
         raise FileNotFoundError(f"官方权重不存在，请检查 data/model: {weights_path}")
+    # core.* 需在 sys.path 注入 lib 路径后才可导入，故延迟到函数内
+    from core.utils.serialization import load_weights
+
     try:
         checkpoint = torch.load(weights_path, map_location="cpu")
     except Exception:
@@ -383,15 +384,15 @@ def _score_pairs_with_matcher(matcher, device, pairs):
 
 
 def find_duplicate_pairs(dataset_path, keys):
-    """两段式找重（算法全部为官方 CopyNCE 现成实现，零自研）：
+    """两段式找重（算法为官方 CopyNCE 现成实现）：
 
     阶段一：Descriptor 全局嵌入（官方评估口径）-> top-K 粗筛召回候选对
     阶段二：Matcher 逐对局部验证（sigmoid 副本概率 >= MATCHER_DECISION_TH 通过）
 
     返回无向配对列表 [(keyA, keyB), ...]（仅含通过 Matcher 验证的对）。
     """
-    # 延迟注入 CopyNCE 导入根并加载官方构建函数：
-    # core.* 以仓库根目录为导入根；放函数内避免模块顶层依赖第三方仓库结构
+    # 延迟注入导入根并加载官方构建函数：core.* 需要仓库根在 sys.path 中，
+    # 且避免模块顶层依赖第三方仓库
     if str(COPYNCE_ROOT) not in sys.path:
         sys.path.insert(0, str(COPYNCE_ROOT))
     from omegaconf import OmegaConf
