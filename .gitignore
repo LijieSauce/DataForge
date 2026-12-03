@@ -6,3 +6,4 @@ test/out/bing/0011.jpg
 **/__pycache__/**
 输出/*
 test/out/*
+.venv/*

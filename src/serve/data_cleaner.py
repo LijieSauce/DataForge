@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 from pathlib import Path
 
 
-REANNOTATION_IMAGE_DIR = r"输出/手机_res"
+REANNOTATION_IMAGE_DIR = r"输出/围网_res"
 
 # 最大显示尺寸（可根据屏幕调整）
 MAX_DISPLAY_WIDTH = 1600
@@ -295,7 +295,7 @@ def move_image_for_reannotation(image_info):
 
 def main():
     # 数据集路径
-    dataset_path = Path(r'E:\item\DataForge\输出\手机')
+    dataset_path = Path(r'E:\item\DataForge\输出\围网_暂存')
 
     if not dataset_path.exists():
         print(f"错误: 数据集路径不存在 - {dataset_path}")

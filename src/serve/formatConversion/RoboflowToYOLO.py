@@ -241,8 +241,8 @@ class RoboflowToYOLO(BaseToYOLO):
 if __name__ == "__main__":
     # 测试用例：Roboflow YOLOv11 导出格式转换
     converter = RoboflowToYOLO(
-        input_path=r"E:\item\DataForge\数据集\析钙\YTAI.v3i.yolov11",
-        output_path=r"E:\item\DataForge\输出\析钙",
-        keep_labels=['Efflorescence'],
+        input_path=r"E:\item\DataForge\数据集\围网V1\fence detection 2.v7i.yolov11",
+        output_path=r"E:\item\DataForge\输出\围网_暂存",
+        keep_labels=['bend', 'damage', 'hole'],
     )
     converter.convert()

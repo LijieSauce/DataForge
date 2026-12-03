@@ -434,29 +434,29 @@ if __name__ == '__main__':
     使用示例代码
     """
     
-    # 示例1：提取单个类别
-    # 从原数据集提取class 0，在新数据集中仍为class 0
-    try:
-        extractor = YOLOClassExtractor(class_mapping={0: 0})
-        result = extractor.extract_dataset(
-            source_dir=r"E:\item\DataForge\输出\手机",
-            output_dir=r"E:\item\DataForge\输出\手机2"
-        )
-        print(f"\n单类别提取结果: {result}")
-    except Exception as e:
-        print(f"单类别提取出错: {e}")
-    
-    # # 示例2：提取多个类别并重新映射
-    # # 从原数据集提取class 3, 5, 7，重新编号为0, 1, 2
+    # # 示例1：提取单个类别
+    # # 从原数据集提取class 0，在新数据集中仍为class 0
     # try:
-    #     extractor = YOLOClassExtractor(class_mapping={3: 0, 5: 1, 7: 2})
+    #     extractor = YOLOClassExtractor(class_mapping={0: 0})
     #     result = extractor.extract_dataset(
-    #         source_dir=r"E:\meter\数据集\source_dataset",
-    #         output_dir=r"E:\meter\输出\extracted_dataset"
+    #         source_dir=r"E:\item\DataForge\输出\手机",
+    #         output_dir=r"E:\item\DataForge\输出\手机2"
     #     )
-    #     print(f"\n多类别提取结果: {result}")
+    #     print(f"\n单类别提取结果: {result}")
     # except Exception as e:
-    #     print(f"多类别提取出错: {e}")
+    #     print(f"单类别提取出错: {e}")
+    
+    # 示例2：提取多个类别并重新映射
+    # 从原数据集提取class 3, 5, 7，重新编号为0, 1, 2
+    try:
+        extractor = YOLOClassExtractor(class_mapping={0: 0, 1: 0, 2: 0})
+        result = extractor.extract_dataset(
+            source_dir=r"E:\meter\数据集\source_dataset",
+            output_dir=r"E:\meter\输出\extracted_dataset"
+        )
+        print(f"\n多类别提取结果: {result}")
+    except Exception as e:
+        print(f"多类别提取出错: {e}")
     
     # # 示例3：提取不连续的类别
     # # 从原数据集提取class 10, 15, 20，重新编号为0, 1, 2
